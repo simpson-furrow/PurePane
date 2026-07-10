@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PurePane</title>
+    <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="brand">
+        <div class="mark" aria-hidden="true"><span></span></div>
+        <div>
+          <h1>PurePane</h1>
+          <p>Page-perfect capture</p>
+        </div>
+        <button type="button" id="open-settings" class="settings-button" aria-label="Open PurePane settings" title="Settings">⚙</button>
+      </header>
+
+      <form id="capture-form">
+        <fieldset>
+          <legend>Capture</legend>
+          <div class="segmented" role="radiogroup" aria-label="Capture area">
+            <label>
+              <input type="radio" name="mode" value="full" checked />
+              <span>Full page</span>
+            </label>
+            <label>
+              <input type="radio" name="mode" value="visible" />
+              <span>Visible area</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset id="start-fieldset">
+          <legend>Start from</legend>
+          <div class="segmented" role="radiogroup" aria-label="Start position">
+            <label>
+              <input type="radio" name="startPosition" value="top" checked />
+              <span>Page top</span>
+            </label>
+            <label>
+              <input type="radio" name="startPosition" value="current" />
+              <span>Right here</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="row">
+          <label class="field-label" for="delay">Delay</label>
+          <div class="select-wrap">
+            <select id="delay" name="delay">
+              <option value="0">No delay</option>
+              <option value="3">3 seconds</option>
+              <option value="5">5 seconds</option>
+              <option value="10">10 seconds</option>
+            </select>
+          </div>
+        </div>
+
+        <section class="cleanup-card" aria-labelledby="cleanup-heading">
+          <div class="cleanup-copy">
+            <h2 id="cleanup-heading">Clean up overlays</h2>
+            <p>Hide cookie notices, chat bubbles and floating ads.</p>
+          </div>
+          <label class="switch">
+            <input id="auto-cleanup" type="checkbox" checked />
+            <span aria-hidden="true"></span>
+            <span class="sr-only">Automatically clean up overlays</span>
+          </label>
+        </section>
+
+        <button type="button" id="choose-elements" class="secondary">
+          <span class="cursor-icon" aria-hidden="true"></span>
+          Choose elements, then capture
+        </button>
+
+        <details class="preferences">
+          <summary>Capture preferences</summary>
+          <label class="check-row">
+            <input id="fixed-once" type="checkbox" checked />
+            <span>
+              <strong>Show fixed elements once</strong>
+              <small>Prevents sticky headers repeating down the PDF.</small>
+            </span>
+          </label>
+          <button type="button" id="clear-rules" class="text-button">Clear saved rules for this site</button>
+          <div class="shortcut-row">
+            <p class="shortcut">Quick capture: <strong id="shortcut-value">Loading…</strong></p>
+            <button type="button" id="customize-shortcut" class="text-button neutral">Customize</button>
+          </div>
+        </details>
+
+        <p id="status" class="status" role="status" aria-live="polite"></p>
+        <button type="submit" id="capture" class="primary">
+          Capture page
+          <span aria-hidden="true">→</span>
+        </button>
+      </form>
+
+      <footer>Local only · Nothing is uploaded</footer>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

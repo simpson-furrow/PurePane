@@ -1,0 +1,25 @@
+{
+  "name": "purepane",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "A local-only Chromium extension that captures webpages as pixel-faithful A4 PDFs.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "verify-build": "node scripts/verify-build.mjs",
+    "dev": "node scripts/build.mjs --watch"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2",
+    "jspdf": "^4.2.1"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.1",
+    "esbuild": "^0.25.5",
+    "sharp": "^0.34.3",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}

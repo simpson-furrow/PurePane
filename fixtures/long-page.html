@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PurePane long-page fixture</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; font: 18px/1.55 system-ui, sans-serif; color: #183026; background: #f6f1e7; }
+      header { position: sticky; top: 0; z-index: 5; padding: 18px 7vw; background: #173f2de8; color: white; backdrop-filter: blur(8px); }
+      section { min-height: 95vh; padding: 9vw 8vw; border-bottom: 1px solid #c9c4b8; }
+      section:nth-child(odd) { background: #e5eddd; }
+      h1, h2 { max-width: 850px; font-size: clamp(42px, 8vw, 110px); line-height: .92; letter-spacing: -.055em; }
+      p { max-width: 720px; }
+      .cookie-banner { position: fixed; z-index: 10; left: 18px; right: 18px; bottom: 18px; padding: 18px; border-radius: 14px; background: #202820; color: white; box-shadow: 0 12px 40px #0005; }
+      .chat-widget { position: fixed; z-index: 11; right: 24px; bottom: 110px; width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: #d8f36b; box-shadow: 0 8px 20px #0003; }
+    </style>
+  </head>
+  <body>
+    <header>Sticky navigation · should appear once</header>
+    <section><h1>Screen pixels, preserved.</h1><p>This fixture checks the first viewport, fixed overlays, and large typography.</p></section>
+    <section><h2>Second section</h2><p>Alternating backgrounds make missing rows and overlap seams easy to spot.</p></section>
+    <section><h2>Third section</h2><p>The PDF should divide this continuous page across standard A4 sheets.</p></section>
+    <section><h2>Final section</h2><p>Capture should stop at the real bottom and restore the original scroll position.</p></section>
+    <aside class="cookie-banner">Cookie consent fixture — automatic cleanup should hide this banner.</aside>
+    <aside class="chat-widget" aria-label="Chat widget">●</aside>
+  </body>
+</html>

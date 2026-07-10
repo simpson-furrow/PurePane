@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Settings · PurePane</title>
+    <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body>
+    <header class="topbar"><div class="brand"><img src="assets/purepane-mark.svg" alt="" /><span>PurePane</span></div><span>Settings</span></header>
+    <main>
+      <div class="intro"><p>Preferences</p><h1>Shape every capture your way.</h1><span>Changes save automatically and apply to new captures.</span></div>
+
+      <section>
+        <div class="section-copy"><h2>PDF output</h2><p>PNG always remains one continuous image unless browser limits require a ZIP of sections.</p></div>
+        <div class="card">
+          <label class="select-row"><span><strong>Default page format</strong><small>Can also be changed from the results page.</small></span><select id="paper-format"><option value="a4:portrait">A4 · Portrait</option><option value="a4:landscape">A4 · Landscape</option><option value="letter:portrait">US Letter · Portrait</option><option value="letter:landscape">US Letter · Landscape</option></select></label>
+          <label class="toggle-row"><span><strong>Smart page breaks</strong><small>Avoid splitting images, cards and text where possible.</small></span><input id="smart-breaks" type="checkbox" /></label>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-copy"><h2>Capture metadata</h2><p>These controls affect both PDF and PNG and can be changed after capture.</p></div>
+        <div class="card">
+          <label class="toggle-row"><span><strong>Show source URL</strong><small>Clickable in PDFs and embedded in PNG metadata.</small></span><input id="show-url" type="checkbox" /></label>
+          <label class="toggle-row"><span><strong>Show capture time</strong><small>Uses ISO 8601 and the system timezone.</small></span><input id="show-timestamp" type="checkbox" /></label>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-copy"><h2>Page cleanup</h2><p>Defaults used by the popup and quick capture.</p></div>
+        <div class="card">
+          <label class="toggle-row"><span><strong>Clean common overlays</strong><small>Hide high-confidence cookie, chat and floating-ad widgets.</small></span><input id="auto-cleanup" type="checkbox" /></label>
+          <label class="toggle-row"><span><strong>Show fixed elements once</strong><small>Prevents sticky headers repeating through the output.</small></span><input id="fixed-once" type="checkbox" /></label>
+          <div class="action-row"><span><strong>Saved site rules</strong><small id="rule-count">No saved rules</small></span><button id="clear-rules" type="button">Clear all</button></div>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-copy"><h2>Quick capture</h2><p>Chromium manages extension shortcuts in its native settings.</p></div>
+        <div class="card"><div class="action-row"><span><strong>Current shortcut</strong><small id="shortcut-value" class="mono">Loading…</small></span><button id="customize-shortcut" type="button">Customize</button></div></div>
+      </section>
+
+      <div id="status" class="save-status" role="status" aria-live="polite">Saved locally</div>
+    </main>
+    <script src="settings.js"></script>
+  </body>
+</html>

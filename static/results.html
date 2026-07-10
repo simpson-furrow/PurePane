@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Capture ready · PurePane</title>
+    <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="results.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="PurePane"><img src="assets/purepane-mark.svg" alt="" /><span>PurePane</span></a>
+      <span class="ready-pill"><i></i> Capture ready</span>
+      <button id="open-settings" class="icon-button" type="button" aria-label="Open settings">Settings</button>
+    </header>
+
+    <main class="shell">
+      <section class="preview-panel" aria-labelledby="preview-title">
+        <div class="preview-heading">
+          <div>
+            <p class="eyebrow">Captured page</p>
+            <h1 id="preview-title">Preparing preview…</h1>
+          </div>
+          <span id="dimensions" class="mono"></span>
+        </div>
+        <div class="preview-stage">
+          <img id="preview" alt="Preview of the captured webpage" />
+          <div id="preview-loading" class="preview-loading">Loading capture…</div>
+        </div>
+        <dl class="capture-meta">
+          <div><dt>Source</dt><dd><a id="source-url" href="#" target="_blank" rel="noreferrer">—</a></dd></div>
+          <div><dt>Captured</dt><dd id="captured-at" class="mono">—</dd></div>
+        </dl>
+      </section>
+
+      <aside class="export-panel" aria-labelledby="export-title">
+        <p class="eyebrow">Output</p>
+        <h2 id="export-title">Choose your format</h2>
+        <p class="lede">The page is retained locally for up to 30 minutes while this tab is open. Change any option without capturing again.</p>
+
+        <div class="field">
+          <label for="paper-format">PDF page format</label>
+          <select id="paper-format">
+            <option value="a4:portrait">A4 · Portrait</option>
+            <option value="a4:landscape">A4 · Landscape</option>
+            <option value="letter:portrait">US Letter · Portrait</option>
+            <option value="letter:landscape">US Letter · Landscape</option>
+          </select>
+        </div>
+
+        <div class="option-stack">
+          <label class="toggle-row">
+            <span><strong>Smart page breaks</strong><small>Keep images, cards and text together where possible.</small></span>
+            <input id="smart-breaks" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span><strong>Show source URL</strong><small>Clickable in PDF and embedded in PNG metadata.</small></span>
+            <input id="show-url" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span><strong>Show capture time</strong><small>Local system time in ISO 8601 format.</small></span>
+            <input id="show-timestamp" type="checkbox" />
+          </label>
+        </div>
+
+        <div id="status" class="status" role="status" aria-live="polite"></div>
+
+        <div class="download-stack">
+          <button id="download-pdf" class="download primary" type="button">
+            <span><strong>Download PDF</strong><small id="pdf-detail">A4 · Portrait</small></span><b>↓</b>
+          </button>
+          <button id="download-png" class="download secondary" type="button">
+            <span><strong>Download PNG</strong><small id="png-detail">One continuous high-resolution image</small></span><b>↓</b>
+          </button>
+        </div>
+
+        <div class="actions">
+          <button id="capture-again" type="button">Capture again</button>
+          <button id="discard" type="button" class="danger">Discard</button>
+        </div>
+        <p class="privacy-note">Nothing leaves this device. No capture history is kept.</p>
+      </aside>
+    </main>
+    <script src="results.js"></script>
+  </body>
+</html>
