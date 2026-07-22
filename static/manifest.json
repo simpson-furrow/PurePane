@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PurePane",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Capture visible or full webpages as pixel-faithful PDF and PNG files.",
   "minimum_chrome_version": "114",
   "permissions": [

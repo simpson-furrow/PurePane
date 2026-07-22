@@ -1,6 +1,6 @@
 {
   "name": "purepane",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "A local-only Chromium extension that captures webpages as pixel-faithful A4 PDFs.",

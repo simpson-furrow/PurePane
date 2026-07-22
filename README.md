@@ -59,4 +59,4 @@ Load `dist`, not the source directory. Rebuild and reload the extension after so
 
 ## Current browser limitations
 
-Full-page capture requires page scripting, which Chromium blocks on some protected browser surfaces such as certain `chrome://` pages. Visible-area capture has a fallback for those pages. Pages whose primary content scrolls inside a custom nested container are not yet expanded like normal document-scrolling pages. Elements taller than a complete PDF sheet must still be split even when smart page breaks are enabled.
+Full-page capture requires page scripting, which Chromium blocks on protected browser surfaces such as the Chrome Web Store and certain `chrome://` pages. PurePane identifies known protected pages in the popup and offers visible-area capture instead. Pages whose primary content scrolls inside a custom nested container are not yet expanded like normal document-scrolling pages. Elements taller than a complete PDF sheet must still be split even when smart page breaks are enabled.

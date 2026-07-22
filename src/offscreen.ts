@@ -94,8 +94,8 @@ async function summarizeJob(jobId: string): Promise<CaptureJobSummary> {
     const uncoveredStart = Math.max(tileStart, coveredUntil);
     if (tileEnd > uncoveredStart) {
       const image = tile === firstTile ? firstImage : await loadImage(tile.dataUrl);
-      const sourceY = Math.round(((uncoveredStart - tileStart) / tile.viewportHeight) * image.naturalHeight);
-      const sourceHeight = Math.max(1, Math.round(((tileEnd - uncoveredStart) / tile.viewportHeight) * image.naturalHeight));
+      const sourceY = Math.round(((uncoveredStart - tileStart) / tile.captureHeight) * image.naturalHeight);
+      const sourceHeight = Math.max(1, Math.round(((tileEnd - uncoveredStart) / tile.captureHeight) * image.naturalHeight));
       const destinationY = Math.round(uncoveredStart * previewScale);
       const destinationHeight = Math.max(1, Math.round((tileEnd - uncoveredStart) * previewScale));
       context.drawImage(image, 0, sourceY, image.naturalWidth, sourceHeight, 0, destinationY, previewWidth, destinationHeight);
@@ -229,8 +229,8 @@ async function renderPdf(jobId: string, settings: OutputSettings): Promise<Outpu
     for (const range of layout.ranges) {
       const intersection = intersectRange(uncoveredStart, tileEnd, range.startCssY, range.endCssY);
       if (!intersection) continue;
-      const cropTopRatio = (intersection.start - tileStart) / tile.viewportHeight;
-      const cropHeightRatio = (intersection.end - intersection.start) / tile.viewportHeight;
+      const cropTopRatio = (intersection.start - tileStart) / tile.captureHeight;
+      const cropHeightRatio = (intersection.end - intersection.start) / tile.captureHeight;
       const cropped = cropImage(image, cropTopRatio, cropHeightRatio);
       const y = range.contentTopPt + (intersection.start - range.startCssY) * layout.scale;
       const height = (intersection.end - intersection.start) * layout.scale;
@@ -330,8 +330,8 @@ async function renderPngChunk(
     const intersection = intersectRange(uncoveredStart, tileEnd, chunkContentStart, chunkContentEnd);
     if (intersection) {
       const image = await loadImage(tile.dataUrl);
-      const sourceY = Math.round(((intersection.start - tileStart) / tile.viewportHeight) * image.naturalHeight);
-      const sourceHeight = Math.max(1, Math.round(((intersection.end - intersection.start) / tile.viewportHeight) * image.naturalHeight));
+      const sourceY = Math.round(((intersection.start - tileStart) / tile.captureHeight) * image.naturalHeight);
+      const sourceHeight = Math.max(1, Math.round(((intersection.end - intersection.start) / tile.captureHeight) * image.naturalHeight));
       const destinationY = Math.round(headerHeight + intersection.start * pixelRatio - chunkStart);
       const destinationHeight = Math.max(1, Math.round((intersection.end - intersection.start) * pixelRatio));
       context.drawImage(image, 0, sourceY, image.naturalWidth, sourceHeight, 0, destinationY, width, destinationHeight);

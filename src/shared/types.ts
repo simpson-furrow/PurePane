@@ -30,8 +30,41 @@ export interface PageMetrics {
   scrollY: number;
   viewportWidth: number;
   viewportHeight: number;
+  scrollViewportHeight: number;
   documentHeight: number;
+  maxScrollY: number;
+  atBottom: boolean;
   devicePixelRatio: number;
+}
+
+export type CaptureErrorCode =
+  | "PROTECTED_PAGE"
+  | "SCROLL_STALLED"
+  | "CAPTURE_TIMEOUT"
+  | "TILE_LIMIT_REACHED"
+  | "VIEWPORT_CHANGED"
+  | "TAB_CHANGED"
+  | "CANCELLED"
+  | "CAPTURE_FAILED";
+
+export interface CaptureIssue {
+  code: CaptureErrorCode;
+  title: string;
+  message: string;
+  action?: "capture-visible";
+  details?: string;
+}
+
+export interface CaptureStatus {
+  state: "idle" | "selecting" | "capturing" | "done" | "error";
+  progress?: number;
+  error?: CaptureIssue;
+}
+
+export interface PageCapabilities {
+  fullPage: boolean;
+  visibleArea: boolean;
+  issue?: CaptureIssue;
 }
 
 export interface PreparePayload {
@@ -54,6 +87,7 @@ export interface PageBreakHints {
 
 export type RuntimeRequest =
   | { type: "GET_STATE" }
+  | { type: "GET_PAGE_CAPABILITIES" }
   | { type: "START_CAPTURE"; settings: CaptureSettings }
   | { type: "CANCEL_CAPTURE" }
   | { type: "START_SELECTOR"; settings: CaptureSettings }
@@ -74,6 +108,7 @@ export type RuntimeRequest =
 export type ContentRequest =
   | { type: "PREPARE_PAGE"; payload: PreparePayload }
   | { type: "SCROLL_TO"; y: number }
+  | { type: "GET_PAGE_METRICS" }
   | { type: "HIDE_FIXED_ELEMENTS" }
   | { type: "GET_BREAK_HINTS" }
   | { type: "RESTORE_PAGE" }
@@ -96,6 +131,7 @@ export interface CaptureTile {
   dataUrl: string;
   scrollY: number;
   viewportHeight: number;
+  captureHeight: number;
   documentHeight: number;
 }
 
@@ -127,4 +163,5 @@ export interface MessageResponse<T = undefined> {
   ok: boolean;
   data?: T;
   error?: string;
+  issue?: CaptureIssue;
 }

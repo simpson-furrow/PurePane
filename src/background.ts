@@ -1,12 +1,16 @@
 import { clearSiteRules, loadSettings, saveSiteRules } from "./shared/settings";
 import { localIsoTimestamp } from "./shared/time";
+import { CaptureFailure, captureIssue, isKnownProtectedUrl, issueFromError } from "./shared/capture-errors";
+import { captureProgress, nextScrollTarget, SCROLL_TOLERANCE_PX, scrollAdvanced } from "./shared/scroll";
 import type {
+  CaptureStatus,
   CaptureJobInit,
   CaptureJobSummary,
   CaptureSettings,
   ContentRequest,
   MessageResponse,
   OutputReady,
+  PageCapabilities,
   PageBreakHints,
   PageMetrics,
   RuntimeRequest,
@@ -24,12 +28,6 @@ interface PendingSelector {
   settings: CaptureSettings;
 }
 
-interface CaptureStatus {
-  state: "idle" | "selecting" | "capturing" | "done" | "error";
-  progress?: number;
-  error?: string;
-}
-
 const MAX_TILES = 300;
 const MAX_CAPTURE_MS = 5 * 60 * 1000;
 const CAPTURE_INTERVAL_MS = 550;
@@ -41,14 +39,6 @@ let creatingOffscreen: Promise<void> | null = null;
 const resultTabs = new Map<number, string>();
 const downloadJobs = new Map<number, string>();
 const pendingRelease = new Set<string>();
-
-function errorMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  if (/Cannot access contents|The extensions gallery cannot be scripted|Missing host permission/i.test(message)) {
-    return "Chromium protects this page from full-page capture. Visible-area capture may still work.";
-  }
-  return message;
-}
 
 async function setStatus(status: CaptureStatus): Promise<void> {
   await chrome.storage.session.set({ purePaneStatus: status });
@@ -72,7 +62,7 @@ async function currentTab(): Promise<chrome.tabs.Tab> {
 
 async function assertTabStillActive(tabId: number, windowId: number): Promise<void> {
   const [tab] = await chrome.tabs.query({ active: true, windowId });
-  if (tab?.id !== tabId) throw new Error("Capture stopped because the active tab changed.");
+  if (tab?.id !== tabId) throw new CaptureFailure("TAB_CHANGED");
 }
 
 async function injectContentScript(tabId: number): Promise<void> {
@@ -126,6 +116,19 @@ function pageOrigin(tab: chrome.tabs.Tab): string {
   } catch {
     return "";
   }
+}
+
+function pageCapabilities(tab: chrome.tabs.Tab): PageCapabilities {
+  if (isKnownProtectedUrl(tab.url)) {
+    return { fullPage: false, visibleArea: true, issue: captureIssue("PROTECTED_PAGE") };
+  }
+  return { fullPage: true, visibleArea: true };
+}
+
+async function assertFullPageAccess(tab: chrome.tabs.Tab): Promise<void> {
+  if (tab.id === undefined) throw new Error("No active browser tab is available.");
+  if (!pageCapabilities(tab).fullPage) throw new CaptureFailure("PROTECTED_PAGE");
+  await injectContentScript(tab.id);
 }
 
 function newJob(tab: chrome.tabs.Tab): ActiveCapture {
@@ -208,7 +211,7 @@ async function executeCapture(tab: chrome.tabs.Tab, settings: CaptureSettings, e
   try {
     await setStatus({ state: "capturing", progress: 0 });
     await runCountdown(job.tabId, settings.delaySeconds);
-    if (job.cancelled) throw new Error("Capture cancelled.");
+    if (job.cancelled) throw new CaptureFailure("CANCELLED");
     await assertTabStillActive(job.tabId, job.windowId);
 
     const stored = await loadSettings();
@@ -235,13 +238,21 @@ async function executeCapture(tab: chrome.tabs.Tab, settings: CaptureSettings, e
         scrollY: 0,
         viewportWidth: Math.max(1, freshTab.width ?? 1280),
         viewportHeight: Math.max(1, freshTab.height ?? 720),
+        scrollViewportHeight: Math.max(1, freshTab.height ?? 720),
         documentHeight: Math.max(1, freshTab.height ?? 720),
+        maxScrollY: 0,
+        atBottom: true,
         devicePixelRatio: 1,
       };
     }
 
     if (settings.mode === "visible") {
-      metrics = { ...metrics, startY: metrics.scrollY, documentHeight: metrics.scrollY + metrics.viewportHeight };
+      metrics = {
+        ...metrics,
+        startY: metrics.scrollY,
+        scrollViewportHeight: metrics.viewportHeight,
+        documentHeight: metrics.scrollY + metrics.viewportHeight,
+      };
     }
 
     finalDocumentHeight = metrics.documentHeight;
@@ -257,7 +268,8 @@ async function executeCapture(tab: chrome.tabs.Tab, settings: CaptureSettings, e
           jobId: job.jobId,
           dataUrl,
           scrollY: metrics.scrollY,
-          viewportHeight: metrics.viewportHeight,
+          viewportHeight: metrics.scrollViewportHeight,
+          captureHeight: metrics.viewportHeight,
           documentHeight: metrics.documentHeight,
         },
       });
@@ -266,19 +278,34 @@ async function executeCapture(tab: chrome.tabs.Tab, settings: CaptureSettings, e
       let targetY = metrics.startY;
       let coveredUntil = metrics.startY;
       let lastCaptureAt = 0;
+      let lastCapturedY: number | null = null;
 
       for (let index = 0; index < MAX_TILES; index += 1) {
-        if (job.cancelled) throw new Error("Capture cancelled.");
-        if (Date.now() - startedAt > MAX_CAPTURE_MS) throw new Error("Capture stopped after five minutes to protect against an endless page.");
+        if (job.cancelled) throw new CaptureFailure("CANCELLED");
+        if (Date.now() - startedAt > MAX_CAPTURE_MS) throw new CaptureFailure("CAPTURE_TIMEOUT");
+        const elapsed = Date.now() - lastCaptureAt;
+        if (elapsed < CAPTURE_INTERVAL_MS) await wait(CAPTURE_INTERVAL_MS - elapsed);
         await assertTabStillActive(job.tabId, job.windowId);
         const scrolled = await sendToContent<PageMetrics>(job.tabId, { type: "SCROLL_TO", y: targetY });
-        if (scrolled.viewportWidth !== metrics.viewportWidth || scrolled.viewportHeight !== metrics.viewportHeight) {
-          throw new Error("Capture stopped because the browser viewport was resized.");
+        if (
+          scrolled.viewportWidth !== metrics.viewportWidth
+          || scrolled.viewportHeight !== metrics.viewportHeight
+          || scrolled.scrollViewportHeight !== metrics.scrollViewportHeight
+        ) {
+          throw new CaptureFailure("VIEWPORT_CHANGED");
         }
 
         finalDocumentHeight = Math.max(finalDocumentHeight, scrolled.documentHeight);
-        const elapsed = Date.now() - lastCaptureAt;
-        if (elapsed < CAPTURE_INTERVAL_MS) await wait(CAPTURE_INTERVAL_MS - elapsed);
+        if (lastCapturedY !== null && !scrollAdvanced(lastCapturedY, scrolled.scrollY)) {
+          const confirmed = await sendToContent<PageMetrics>(job.tabId, { type: "GET_PAGE_METRICS" });
+          finalDocumentHeight = Math.max(finalDocumentHeight, confirmed.documentHeight, coveredUntil);
+          if (confirmed.atBottom) break;
+          throw new CaptureFailure(
+            "SCROLL_STALLED",
+            `Requested ${Math.round(targetY)}px, remained at ${Math.round(scrolled.scrollY)}px, maximum ${Math.round(scrolled.maxScrollY)}px.`,
+          );
+        }
+
         await assertTabStillActive(job.tabId, job.windowId);
         const dataUrl = await captureViewport(job.windowId);
         lastCaptureAt = Date.now();
@@ -288,22 +315,44 @@ async function executeCapture(tab: chrome.tabs.Tab, settings: CaptureSettings, e
             jobId: job.jobId,
             dataUrl,
             scrollY: scrolled.scrollY,
-            viewportHeight: scrolled.viewportHeight,
+            viewportHeight: scrolled.scrollViewportHeight,
+            captureHeight: scrolled.viewportHeight,
             documentHeight: finalDocumentHeight,
           },
         });
+        lastCapturedY = scrolled.scrollY;
 
-        coveredUntil = Math.max(coveredUntil, scrolled.scrollY + scrolled.viewportHeight);
-        const progress = Math.min(99, Math.round(((coveredUntil - metrics.startY) / Math.max(1, finalDocumentHeight - metrics.startY)) * 100));
+        coveredUntil = Math.max(coveredUntil, scrolled.scrollY + scrolled.scrollViewportHeight);
+        const progress = captureProgress(metrics.startY, coveredUntil, finalDocumentHeight);
         await setStatus({ state: "capturing", progress });
         await setBadge(job.tabId, String(Math.max(1, Math.round(progress / 10))), "#2d6e4e");
 
         if (index === 0 && settings.fixedOnce) await sendToContent(job.tabId, { type: "HIDE_FIXED_ELEMENTS" });
-        if (coveredUntil >= finalDocumentHeight - 1) break;
-        const nextTarget = coveredUntil;
-        if (nextTarget <= targetY && scrolled.scrollY <= targetY) throw new Error("The page stopped scrolling before PurePane reached the bottom.");
-        targetY = nextTarget;
-        if (index === MAX_TILES - 1) throw new Error("Capture reached the 300-viewport safety limit. Try starting from the current position.");
+        if (scrolled.atBottom) {
+          await wait(280);
+          const confirmed = await sendToContent<PageMetrics>(job.tabId, { type: "GET_PAGE_METRICS" });
+          if (
+            confirmed.viewportWidth !== metrics.viewportWidth
+            || confirmed.viewportHeight !== metrics.viewportHeight
+            || confirmed.scrollViewportHeight !== metrics.scrollViewportHeight
+          ) {
+            throw new CaptureFailure("VIEWPORT_CHANGED");
+          }
+          finalDocumentHeight = Math.max(finalDocumentHeight, confirmed.documentHeight, coveredUntil);
+          const heightStable = Math.abs(confirmed.documentHeight - scrolled.documentHeight) <= SCROLL_TOLERANCE_PX;
+          if (confirmed.atBottom && heightStable) break;
+          targetY = nextScrollTarget(confirmed);
+        } else {
+          targetY = nextScrollTarget(scrolled);
+        }
+
+        if (targetY <= scrolled.scrollY + SCROLL_TOLERANCE_PX) {
+          throw new CaptureFailure(
+            "SCROLL_STALLED",
+            `The page reported ${Math.round(finalDocumentHeight)}px of content but only ${Math.round(coveredUntil)}px was reachable.`,
+          );
+        }
+        if (index === MAX_TILES - 1) throw new CaptureFailure("TILE_LIMIT_REACHED");
       }
     }
 
@@ -313,15 +362,15 @@ async function executeCapture(tab: chrome.tabs.Tab, settings: CaptureSettings, e
     await sendToRenderer({ type: "JOB_COMPLETE", jobId: job.jobId, documentHeight: finalDocumentHeight, hints });
     success = true;
   } catch (error) {
-    const message = errorMessage(error);
-    if (message === "Capture cancelled.") {
+    const issue = issueFromError(error);
+    if (issue.code === "CANCELLED") {
       await setStatus({ state: "idle" });
       await setBadge(job.tabId, "");
       await chrome.action.setTitle({ tabId: job.tabId, title: "Capture page with PurePane" });
     } else {
-      await setStatus({ state: "error", error: message });
+      await setStatus({ state: "error", error: issue });
       await setBadge(job.tabId, "!", "#b84835");
-      await chrome.action.setTitle({ tabId: job.tabId, title: `PurePane: ${message}` });
+      await chrome.action.setTitle({ tabId: job.tabId, title: `PurePane: ${issue.title}` });
     }
     if (jobStarted) await sendToRenderer({ type: "JOB_RELEASE", jobId: job.jobId }).catch(() => undefined);
   } finally {
@@ -333,8 +382,8 @@ async function executeCapture(tab: chrome.tabs.Tab, settings: CaptureSettings, e
     try {
       await openResults(job);
     } catch (error) {
-      const message = errorMessage(error);
-      await setStatus({ state: "error", error: message });
+      const issue = issueFromError(error);
+      await setStatus({ state: "error", error: issue });
       await setBadge(job.tabId, "!", "#b84835");
     }
   }
@@ -342,6 +391,7 @@ async function executeCapture(tab: chrome.tabs.Tab, settings: CaptureSettings, e
 
 async function launchCapture(tab: chrome.tabs.Tab, settings: CaptureSettings, extraSelectors: string[] = []): Promise<void> {
   if (activeCapture) throw new Error("A PurePane capture is already running.");
+  if (settings.mode === "full") await assertFullPageAccess(tab);
   const job = newJob(tab);
   activeCapture = job;
   await setBadge(job.tabId, "…", "#173f2d");
@@ -390,6 +440,8 @@ chrome.runtime.onMessage.addListener((request: RuntimeRequest, sender, sendRespo
       switch (request.type) {
         case "GET_STATE":
           return { ok: true, data: await getStatus() };
+        case "GET_PAGE_CAPABILITIES":
+          return { ok: true, data: pageCapabilities(await currentTab()) };
         case "START_CAPTURE":
           await launchCapture(await currentTab(), request.settings);
           return { ok: true };
@@ -432,7 +484,8 @@ chrome.runtime.onMessage.addListener((request: RuntimeRequest, sender, sendRespo
           return { ok: false, error: "Unsupported PurePane request." };
       }
     } catch (error) {
-      return { ok: false, error: errorMessage(error) };
+      const issue = issueFromError(error);
+      return { ok: false, error: issue.message, issue };
     }
   };
 
@@ -448,11 +501,11 @@ chrome.commands.onCommand.addListener((command) => {
       await launchCapture(tab, settings.defaults);
     } catch (error) {
       const tab = await currentTab().catch(() => null);
-      const message = errorMessage(error);
-      await setStatus({ state: "error", error: message });
+      const issue = issueFromError(error);
+      await setStatus({ state: "error", error: issue });
       if (tab?.id) {
         await setBadge(tab.id, "!", "#b84835");
-        await chrome.action.setTitle({ tabId: tab.id, title: `PurePane: ${message}` });
+        await chrome.action.setTitle({ tabId: tab.id, title: `PurePane: ${issue.title}` });
       }
     }
   })();

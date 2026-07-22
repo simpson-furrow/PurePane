@@ -1,4 +1,5 @@
 import type { ContentRequest, MessageResponse, PageBreakHints, PageMetrics, PreparePayload } from "./shared/types";
+import { atReachableBottom, SCROLL_TOLERANCE_PX } from "./shared/scroll";
 
 declare global {
   interface Window {
@@ -14,7 +15,9 @@ interface SavedVisibility {
 interface CaptureState {
   originalScrollX: number;
   originalScrollY: number;
-  originalScrollBehavior: string;
+  originalScrollBehavior: SavedVisibility;
+  originalScrollSnapType: SavedVisibility;
+  scrollElement: HTMLElement;
   startY: number;
   hidden: Map<HTMLElement, SavedVisibility>;
   fixedElements: HTMLElement[];
@@ -36,35 +39,44 @@ if (!window.__screenGrabInstalled) {
 
   const OVERLAY_TERMS = /(?:cookie|consent|gdpr|privacy[-_ ]?notice|chat|intercom|crisp|drift|zendesk|hubspot|freshchat|livechat|advert|\bad[-_ ]|adservice|promo[-_ ]?(?:popup|modal)|newsletter[-_ ]?popup)/i;
 
+  function getScrollElement(): HTMLElement {
+    return document.scrollingElement instanceof HTMLElement ? document.scrollingElement : document.documentElement;
+  }
+
   function getDocumentHeight(): number {
-    const body = document.body;
-    const root = document.documentElement;
-    return Math.max(
-      root.scrollHeight,
-      root.offsetHeight,
-      root.clientHeight,
-      body?.scrollHeight ?? 0,
-      body?.offsetHeight ?? 0,
-      body?.clientHeight ?? 0,
-    );
+    const scrollElement = getScrollElement();
+    return Math.max(scrollElement.clientHeight, scrollElement.scrollHeight);
   }
 
   function metrics(startY = captureState?.startY ?? window.scrollY): PageMetrics {
+    const scrollElement = getScrollElement();
+    const scrollY = Math.max(0, scrollElement.scrollTop, window.scrollY);
+    const viewportHeight = window.innerHeight;
+    const scrollViewportHeight = Math.max(1, scrollElement.clientHeight || viewportHeight);
+    const documentHeight = Math.max(scrollViewportHeight, scrollElement.scrollHeight);
+    const maxScrollY = Math.max(0, documentHeight - scrollViewportHeight);
     return {
       startY,
-      scrollY: window.scrollY,
+      scrollY,
       viewportWidth: window.innerWidth,
-      viewportHeight: window.innerHeight,
-      documentHeight: getDocumentHeight(),
+      viewportHeight,
+      scrollViewportHeight,
+      documentHeight,
+      maxScrollY,
+      atBottom: atReachableBottom(scrollY, scrollViewportHeight, documentHeight),
       devicePixelRatio: window.devicePixelRatio || 1,
     };
   }
 
-  function saveVisibility(element: HTMLElement): SavedVisibility {
+  function saveStyle(element: HTMLElement, property: string): SavedVisibility {
     return {
-      value: element.style.getPropertyValue("visibility"),
-      priority: element.style.getPropertyPriority("visibility"),
+      value: element.style.getPropertyValue(property),
+      priority: element.style.getPropertyPriority(property),
     };
+  }
+
+  function saveVisibility(element: HTMLElement): SavedVisibility {
+    return saveStyle(element, "visibility");
   }
 
   function hideElement(element: HTMLElement, hidden: Map<HTMLElement, SavedVisibility>): void {
@@ -75,6 +87,11 @@ if (!window.__screenGrabInstalled) {
   function restoreVisibility(element: HTMLElement, saved: SavedVisibility): void {
     if (saved.value) element.style.setProperty("visibility", saved.value, saved.priority);
     else element.style.removeProperty("visibility");
+  }
+
+  function restoreStyle(element: HTMLElement, property: string, saved: SavedVisibility): void {
+    if (saved.value) element.style.setProperty(property, saved.value, saved.priority);
+    else element.style.removeProperty(property);
   }
 
   function isVisible(element: HTMLElement, style = getComputedStyle(element)): boolean {
@@ -163,7 +180,8 @@ if (!window.__screenGrabInstalled) {
   async function restorePage(): Promise<void> {
     if (!captureState) return;
     for (const [element, saved] of captureState.hidden) restoreVisibility(element, saved);
-    document.documentElement.style.scrollBehavior = captureState.originalScrollBehavior;
+    restoreStyle(captureState.scrollElement, "scroll-behavior", captureState.originalScrollBehavior);
+    restoreStyle(captureState.scrollElement, "scroll-snap-type", captureState.originalScrollSnapType);
     window.scrollTo(captureState.originalScrollX, captureState.originalScrollY);
     captureState = null;
     await nextFrame();
@@ -171,17 +189,21 @@ if (!window.__screenGrabInstalled) {
 
   async function preparePage(payload: PreparePayload): Promise<PageMetrics> {
     await restorePage();
-    const startY = payload.startPosition === "top" ? 0 : window.scrollY;
+    const scrollElement = getScrollElement();
+    const startY = payload.startPosition === "top" ? 0 : Math.max(scrollElement.scrollTop, window.scrollY);
     captureState = {
       originalScrollX: window.scrollX,
       originalScrollY: window.scrollY,
-      originalScrollBehavior: document.documentElement.style.scrollBehavior,
+      originalScrollBehavior: saveStyle(scrollElement, "scroll-behavior"),
+      originalScrollSnapType: saveStyle(scrollElement, "scroll-snap-type"),
+      scrollElement,
       startY,
       hidden: new Map(),
       fixedElements: [],
     };
 
-    document.documentElement.style.setProperty("scroll-behavior", "auto", "important");
+    scrollElement.style.setProperty("scroll-behavior", "auto", "important");
+    scrollElement.style.setProperty("scroll-snap-type", "none", "important");
     applySelectors(payload.selectors, captureState.hidden);
     if (payload.autoCleanup) {
       findAutomaticOverlays().forEach((element) => hideElement(element, captureState!.hidden));
@@ -195,7 +217,23 @@ if (!window.__screenGrabInstalled) {
 
   async function scrollToPosition(y: number): Promise<PageMetrics> {
     if (!captureState) throw new Error("The page was not prepared for capture.");
-    window.scrollTo(window.scrollX, y);
+    let current = metrics(captureState.startY);
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      captureState.scrollElement.scrollTop = y;
+      window.scrollTo(window.scrollX, y);
+      await settlePage();
+      current = metrics(captureState.startY);
+      const reachedTarget = Math.abs(current.scrollY - Math.min(y, current.maxScrollY)) <= SCROLL_TOLERANCE_PX;
+      if (reachedTarget || current.atBottom) return current;
+      await new Promise((resolve) => setTimeout(resolve, 180));
+    }
+
+    return current;
+  }
+
+  async function getPageMetrics(): Promise<PageMetrics> {
+    if (!captureState) throw new Error("The page was not prepared for capture.");
     await settlePage();
     return metrics(captureState.startY);
   }
@@ -445,6 +483,8 @@ if (!window.__screenGrabInstalled) {
             return { ok: true, data: await preparePage(request.payload) };
           case "SCROLL_TO":
             return { ok: true, data: await scrollToPosition(request.y) };
+          case "GET_PAGE_METRICS":
+            return { ok: true, data: await getPageMetrics() };
           case "HIDE_FIXED_ELEMENTS":
             hideFixedElements();
             return { ok: true };

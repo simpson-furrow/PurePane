@@ -1,11 +1,6 @@
 import { loadSettings, saveDefaults } from "./shared/settings";
-import type { CaptureSettings, MessageResponse, RuntimeRequest } from "./shared/types";
-
-interface CaptureStatus {
-  state: "idle" | "selecting" | "capturing" | "done" | "error";
-  progress?: number;
-  error?: string;
-}
+import { captureIssue } from "./shared/capture-errors";
+import type { CaptureIssue, CaptureSettings, CaptureStatus, MessageResponse, PageCapabilities, RuntimeRequest } from "./shared/types";
 
 function requiredElement<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -14,6 +9,8 @@ function requiredElement<T extends Element>(selector: string): T {
 }
 
 const form = requiredElement<HTMLFormElement>("#capture-form");
+const fullMode = requiredElement<HTMLInputElement>('input[name="mode"][value="full"]');
+const visibleMode = requiredElement<HTMLInputElement>('input[name="mode"][value="visible"]');
 const startFieldset = requiredElement<HTMLFieldSetElement>("#start-fieldset");
 const delay = requiredElement<HTMLSelectElement>("#delay");
 const autoCleanup = requiredElement<HTMLInputElement>("#auto-cleanup");
@@ -21,11 +18,16 @@ const fixedOnce = requiredElement<HTMLInputElement>("#fixed-once");
 const chooseElements = requiredElement<HTMLButtonElement>("#choose-elements");
 const clearRules = requiredElement<HTMLButtonElement>("#clear-rules");
 const captureButton = requiredElement<HTMLButtonElement>("#capture");
-const status = requiredElement<HTMLParagraphElement>("#status");
+const status = requiredElement<HTMLElement>("#status");
+const statusTitle = requiredElement<HTMLElement>("#status-title");
+const statusMessage = requiredElement<HTMLParagraphElement>("#status-message");
+const statusAction = requiredElement<HTMLButtonElement>("#status-action");
 const openSettings = requiredElement<HTMLButtonElement>("#open-settings");
 const shortcutValue = requiredElement<HTMLElement>("#shortcut-value");
 const customizeShortcut = requiredElement<HTMLButtonElement>("#customize-shortcut");
 let cancelMode = false;
+let fullPageAvailable = true;
+let preservedDefaultMode: CaptureSettings["mode"] | null = null;
 
 function selectedValue(name: string): string {
   return form.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)?.value ?? "";
@@ -57,13 +59,46 @@ function updateModeState(): void {
 }
 
 function showStatus(message: string): void {
-  status.textContent = message;
+  status.dataset.kind = "status";
+  status.setAttribute("role", "status");
+  statusTitle.textContent = "";
+  statusMessage.textContent = message;
+  statusAction.classList.remove("visible");
   status.classList.add("visible");
+}
+
+function showIssue(issue: CaptureIssue): void {
+  status.dataset.kind = "error";
+  status.setAttribute("role", "alert");
+  statusTitle.textContent = issue.title;
+  statusMessage.textContent = issue.message;
+  statusAction.classList.toggle("visible", issue.action === "capture-visible");
+  status.classList.add("visible");
+}
+
+function hideStatus(): void {
+  status.classList.remove("visible");
+  statusAction.classList.remove("visible");
 }
 
 function setBusy(busy: boolean): void {
   captureButton.disabled = busy;
-  chooseElements.disabled = busy;
+  chooseElements.disabled = busy || !fullPageAvailable;
+}
+
+function applyCapabilities(capabilities: PageCapabilities): void {
+  fullPageAvailable = capabilities.fullPage;
+  fullMode.disabled = !fullPageAvailable;
+  if (!fullPageAvailable && fullMode.checked) {
+    preservedDefaultMode = "full";
+    visibleMode.checked = true;
+    updateModeState();
+  }
+  chooseElements.disabled = !fullPageAvailable;
+}
+
+function settingsForStorage(settings: CaptureSettings): CaptureSettings {
+  return preservedDefaultMode ? { ...settings, mode: preservedDefaultMode } : settings;
 }
 
 async function send<T = undefined>(request: RuntimeRequest): Promise<MessageResponse<T>> {
@@ -82,9 +117,9 @@ async function activeOrigin(): Promise<string | null> {
 
 async function startCapture(withSelector: boolean): Promise<void> {
   setBusy(true);
-  status.classList.remove("visible");
+  hideStatus();
   const settings = readForm();
-  await saveDefaults(settings);
+  await saveDefaults(settingsForStorage(settings));
   const response = await send({
     type: withSelector ? "START_SELECTOR" : "START_CAPTURE",
     settings,
@@ -92,7 +127,7 @@ async function startCapture(withSelector: boolean): Promise<void> {
 
   if (!response.ok) {
     setBusy(false);
-    showStatus(response.error ?? "Capture could not be started.");
+    showIssue(response.issue ?? captureIssue("CAPTURE_FAILED", response.error));
     return;
   }
 
@@ -101,7 +136,7 @@ async function startCapture(withSelector: boolean): Promise<void> {
 
 form.addEventListener("change", () => {
   updateModeState();
-  void saveDefaults(readForm());
+  void saveDefaults(settingsForStorage(readForm()));
 });
 
 form.addEventListener("submit", (event) => {
@@ -116,6 +151,11 @@ form.addEventListener("submit", (event) => {
 });
 
 chooseElements.addEventListener("click", () => void startCapture(true));
+statusAction.addEventListener("click", () => {
+  visibleMode.checked = true;
+  updateModeState();
+  void startCapture(false);
+});
 
 clearRules.addEventListener("click", async () => {
   const origin = await activeOrigin();
@@ -137,16 +177,20 @@ document.querySelectorAll<HTMLInputElement>('input[name="mode"]').forEach((input
 void Promise.all([
   loadSettings(),
   send<CaptureStatus>({ type: "GET_STATE" }),
-]).then(([settings, response]) => {
+  send<PageCapabilities>({ type: "GET_PAGE_CAPABILITIES" }),
+]).then(([settings, response, capabilitiesResponse]) => {
   applyForm(settings.defaults);
+  const capabilities = capabilitiesResponse.data;
+  if (capabilities) applyCapabilities(capabilities);
   const captureStatus = response.data;
-  if (captureStatus?.state === "error" && captureStatus.error) showStatus(captureStatus.error);
+  if (capabilities?.issue) showIssue(capabilities.issue);
+  else if (captureStatus?.state === "error" && captureStatus.error) showIssue(captureStatus.error);
   if (captureStatus?.state === "capturing") {
     cancelMode = true;
     chooseElements.disabled = true;
     captureButton.textContent = "Cancel capture";
     captureButton.classList.add("danger");
-    showStatus(`Capture in progress${captureStatus.progress === undefined ? "…" : ` — ${captureStatus.progress}%`}`);
+    showStatus(`Capture in progress${captureStatus.progress === undefined ? "…" : `: ${captureStatus.progress}%`}`);
   }
   if (captureStatus?.state === "selecting") showStatus("Element selection is active on the page.");
 });

@@ -92,7 +92,14 @@
           </div>
         </details>
 
-        <p id="status" class="status" role="status" aria-live="polite"></p>
+        <section id="status" class="status" role="status" aria-live="polite" aria-atomic="true">
+          <span id="status-icon" class="status-icon" aria-hidden="true">!</span>
+          <div class="status-copy">
+            <strong id="status-title"></strong>
+            <p id="status-message"></p>
+            <button id="status-action" class="status-action" type="button">Capture visible area</button>
+          </div>
+        </section>
         <button type="submit" id="capture" class="primary">
           Capture page
           <span aria-hidden="true">→</span>

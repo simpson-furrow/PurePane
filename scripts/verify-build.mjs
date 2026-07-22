@@ -6,7 +6,7 @@ const root = resolve(import.meta.dirname, "..");
 const dist = resolve(root, "dist");
 const manifest = JSON.parse(await readFile(resolve(dist, "manifest.json"), "utf8"));
 
-if (manifest.name !== "PurePane" || manifest.version !== "0.2.0") {
+if (manifest.name !== "PurePane" || manifest.version !== "0.3.0") {
   throw new Error("Built manifest does not contain the expected PurePane release identity.");
 }
 if (manifest.host_permissions || manifest.optional_host_permissions) {
