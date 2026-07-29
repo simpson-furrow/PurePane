@@ -71,3 +71,7 @@ The upload-ready ZIP is written to `release/`. The generated store images are wr
 ## Current browser limitations
 
 Full-page capture requires page scripting, which Chromium blocks on protected browser surfaces such as the Chrome Web Store and certain `chrome://` pages. PurePane identifies known protected pages in the popup and offers visible-area capture instead. Pages whose primary content scrolls inside a custom nested container are not yet expanded like normal document-scrolling pages. Elements taller than a complete PDF sheet must still be split even when smart page breaks are enabled.
+
+## License
+
+PurePane is available under the [MIT License](LICENSE).

@@ -3,6 +3,7 @@
   "version": "0.3.0",
   "private": true,
   "type": "module",
+  "license": "MIT",
   "description": "A local-only Chromium extension that captures webpages as pixel-faithful A4 PDFs.",
   "scripts": {
     "build": "node scripts/build.mjs",
