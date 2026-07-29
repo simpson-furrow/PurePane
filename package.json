@@ -9,6 +9,9 @@
     "check": "tsc --noEmit",
     "test": "vitest run",
     "verify-build": "node scripts/verify-build.mjs",
+    "package:store": "node scripts/build.mjs --release && node scripts/verify-build.mjs && node scripts/package-store.mjs",
+    "assets:store": "node scripts/generate-store-assets.mjs",
+    "verify:store": "node scripts/verify-store.mjs",
     "dev": "node scripts/build.mjs --watch"
   },
   "dependencies": {

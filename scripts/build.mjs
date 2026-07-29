@@ -6,21 +6,27 @@ import sharp from "sharp";
 const root = resolve(import.meta.dirname, "..");
 const outdir = resolve(root, "dist");
 const watch = process.argv.includes("--watch");
+const release = process.argv.includes("--release");
 
 await rm(outdir, { recursive: true, force: true });
 await mkdir(outdir, { recursive: true });
 await cp(resolve(root, "static"), outdir, { recursive: true });
 await mkdir(resolve(outdir, "icons"), { recursive: true });
-await Promise.all([16, 32, 48, 128].map((size) =>
-  sharp(resolve(root, "static/assets/purepane-mark.svg"))
-    .resize(size, size)
-    .png()
-    .toFile(resolve(outdir, `icons/icon-${size}.png`)),
-));
+await Promise.all([16, 32, 48, 128].map((size) => {
+  const icon = sharp(resolve(root, "static/assets/purepane-mark.svg"));
+  if (size === 128) {
+    return icon
+      .resize(96, 96)
+      .extend({ top: 16, right: 16, bottom: 16, left: 16, background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .png()
+      .toFile(resolve(outdir, "icons/icon-128.png"));
+  }
+  return icon.resize(size, size).png().toFile(resolve(outdir, `icons/icon-${size}.png`));
+}));
 
 const common = {
   bundle: true,
-  sourcemap: true,
+  sourcemap: !release,
   minify: false,
   target: "chrome114",
   logLevel: "info",

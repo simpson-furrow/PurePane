@@ -29,6 +29,11 @@ for (const size of [16, 32, 48, 128]) {
   }
 }
 
+const { info: storeIcon } = await sharp(resolve(dist, "icons/icon-128.png")).trim().png().toBuffer({ resolveWithObject: true });
+if (storeIcon.width !== 96 || storeIcon.height !== 96) {
+  throw new Error("The 128px store icon must contain 96px artwork with 16px transparent padding.");
+}
+
 for (const font of ["Geist-Variable.woff2", "GeistMono-Variable.woff2"]) {
   const details = await stat(resolve(dist, "assets/fonts", font));
   if (details.size < 10_000) throw new Error(`${font} was not copied correctly.`);

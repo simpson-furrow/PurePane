@@ -57,6 +57,17 @@ npm run verify-build
 
 Load `dist`, not the source directory. Rebuild and reload the extension after source changes.
 
+## Chrome Web Store release
+
+Submission copy, privacy declarations, reviewer instructions, and listing assets live in `store-assets/`. The public privacy/support site is in `docs/`.
+
+```sh
+npm run package:store
+npm run assets:store
+```
+
+The upload-ready ZIP is written to `release/`. The generated store images are written to `store-assets/output/`. See `store-assets/LISTING.md` for the dashboard fields and URLs.
+
 ## Current browser limitations
 
 Full-page capture requires page scripting, which Chromium blocks on protected browser surfaces such as the Chrome Web Store and certain `chrome://` pages. PurePane identifies known protected pages in the popup and offers visible-area capture instead. Pages whose primary content scrolls inside a custom nested container are not yet expanded like normal document-scrolling pages. Elements taller than a complete PDF sheet must still be split even when smart page breaks are enabled.
