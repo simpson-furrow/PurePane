@@ -3,7 +3,7 @@ import { atReachableBottom, SCROLL_TOLERANCE_PX } from "./shared/scroll";
 
 declare global {
   interface Window {
-    __screenGrabInstalled?: boolean;
+    __purePaneInstalled?: boolean;
   }
 }
 
@@ -31,8 +31,8 @@ interface SelectorState {
   style: HTMLStyleElement;
 }
 
-if (!window.__screenGrabInstalled) {
-  window.__screenGrabInstalled = true;
+if (!window.__purePaneInstalled) {
+  window.__purePaneInstalled = true;
 
   let captureState: CaptureState | null = null;
   let selectorState: SelectorState | null = null;
@@ -119,7 +119,7 @@ if (!window.__screenGrabInstalled) {
 
     for (let index = 0; index < limit; index += 1) {
       const element = elements[index];
-      if (!element || element.closest("[data-screengrab-ui]")) continue;
+      if (!element || element.closest("[data-purepane-ui]")) continue;
       const style = getComputedStyle(element);
       if (style.position !== "fixed" && style.position !== "sticky") continue;
       if (!isVisible(element, style) || !OVERLAY_TERMS.test(overlaySignature(element))) continue;
@@ -140,7 +140,7 @@ if (!window.__screenGrabInstalled) {
 
     for (let index = 0; index < limit; index += 1) {
       const element = elements[index];
-      if (!element || element.closest("[data-screengrab-ui]")) continue;
+      if (!element || element.closest("[data-purepane-ui]")) continue;
       const style = getComputedStyle(element);
       if (style.position !== "fixed" && style.position !== "sticky") continue;
       if (!isVisible(element, style)) continue;
@@ -355,7 +355,7 @@ if (!window.__screenGrabInstalled) {
     document.removeEventListener("mousemove", onSelectorMove, true);
     document.removeEventListener("click", onSelectorClick, true);
     document.removeEventListener("keydown", onSelectorKeydown, true);
-    selectorState.hovered?.removeAttribute("data-screengrab-hover");
+    selectorState.hovered?.removeAttribute("data-purepane-hover");
     if (restoreSelected) {
       selectorState.selected.forEach(({ element, visibility }) => restoreVisibility(element, visibility));
     }
@@ -367,19 +367,19 @@ if (!window.__screenGrabInstalled) {
   function onSelectorMove(event: MouseEvent): void {
     if (!selectorState) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
-    if (!target || target.closest("[data-screengrab-ui]")) return;
-    selectorState.hovered?.removeAttribute("data-screengrab-hover");
+    if (!target || target.closest("[data-purepane-ui]")) return;
+    selectorState.hovered?.removeAttribute("data-purepane-hover");
     selectorState.hovered = target;
-    target.setAttribute("data-screengrab-hover", "");
+    target.setAttribute("data-purepane-hover", "");
   }
 
   function onSelectorClick(event: MouseEvent): void {
     if (!selectorState) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
-    if (!target || target.closest("[data-screengrab-ui]")) return;
+    if (!target || target.closest("[data-purepane-ui]")) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    target.removeAttribute("data-screengrab-hover");
+    target.removeAttribute("data-purepane-hover");
     const selector = selectorFor(target);
     const visibility = saveVisibility(target);
     target.style.setProperty("visibility", "hidden", "important");
@@ -429,14 +429,14 @@ if (!window.__screenGrabInstalled) {
   function enterSelector(): void {
     selectorCleanup(true);
     const style = document.createElement("style");
-    style.dataset.screengrabUi = "";
+    style.dataset.purepaneUi = "";
     style.textContent = `
-      [data-screengrab-hover] { outline: 3px solid #e6513d !important; outline-offset: -3px !important; cursor: crosshair !important; }
+      [data-purepane-hover] { outline: 3px solid #e6513d !important; outline-offset: -3px !important; cursor: crosshair !important; }
     `;
     document.documentElement.append(style);
 
     const root = document.createElement("div");
-    root.dataset.screengrabUi = "";
+    root.dataset.purepaneUi = "";
     root.style.cssText = "position:fixed;z-index:2147483647;left:50%;bottom:22px;transform:translateX(-50%);visibility:visible!important;";
     const shadow = root.attachShadow({ mode: "open" });
     shadow.innerHTML = `

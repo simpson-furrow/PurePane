@@ -1,6 +1,7 @@
 import { zipSync } from "fflate";
 import { jsPDF } from "jspdf";
 import { METADATA_HEADER_HEIGHT_PT, PAGE_MARGIN_PT, createPdfLayout, intersectRange } from "./shared/pdf-layout";
+import { isRendererMessage } from "./shared/messages";
 import type {
   CaptureJobInit,
   CaptureJobSummary,
@@ -12,9 +13,21 @@ import type {
   RuntimeRequest,
 } from "./shared/types";
 
+// Tiles arrive as data URLs (runtime messages are JSON-serialized) but are
+// stored decoded: an ImageBitmap is ~25% smaller than base64 and skips
+// re-decoding the PNG on every render.
+interface StoredTile {
+  bitmap: ImageBitmap;
+  bytes: number;
+  scrollY: number;
+  viewportHeight: number;
+  captureHeight: number;
+  documentHeight: number;
+}
+
 interface CaptureJob {
   init: CaptureJobInit;
-  tiles: CaptureTile[];
+  tiles: StoredTile[];
   documentHeight: number;
   hints: PageBreakHints;
   complete: boolean;
@@ -33,6 +46,7 @@ function releaseJob(jobId: string): void {
   if (!job) return;
   window.clearTimeout(job.expiryTimer);
   job.blobUrls.forEach((url) => URL.revokeObjectURL(url));
+  job.tiles.forEach((tile) => tile.bitmap.close());
   jobs.delete(jobId);
 }
 
@@ -58,9 +72,24 @@ function requireJob(jobId: string): CaptureJob {
   return job;
 }
 
-function addTile(tile: CaptureTile): void {
-  const job = requireJob(tile.jobId);
-  job.tiles.push(tile);
+async function addTile(tile: CaptureTile): Promise<void> {
+  requireJob(tile.jobId);
+  const blob = await (await fetch(tile.dataUrl)).blob();
+  const bitmap = await createImageBitmap(blob);
+  const job = jobs.get(tile.jobId);
+  if (!job) {
+    // The job was released while the tile was decoding.
+    bitmap.close();
+    return;
+  }
+  job.tiles.push({
+    bitmap,
+    bytes: blob.size,
+    scrollY: tile.scrollY,
+    viewportHeight: tile.viewportHeight,
+    captureHeight: tile.captureHeight,
+    documentHeight: tile.documentHeight,
+  });
   job.documentHeight = Math.max(job.documentHeight, tile.documentHeight);
 }
 
@@ -75,7 +104,6 @@ async function summarizeJob(jobId: string): Promise<CaptureJobSummary> {
   const job = requireJob(jobId);
   const firstTile = job.tiles[0];
   if (!job.complete || !firstTile) throw new Error("This capture is not ready yet.");
-  const firstImage = await loadImage(firstTile.dataUrl);
   const contentHeight = job.documentHeight - job.init.startY;
   const previewScale = Math.min(720 / job.init.viewportWidth, 6_000 / Math.max(1, contentHeight));
   const previewWidth = Math.max(1, Math.round(job.init.viewportWidth * previewScale));
@@ -93,16 +121,15 @@ async function summarizeJob(jobId: string): Promise<CaptureJobSummary> {
     const tileEnd = Math.min(contentHeight, tileStart + tile.viewportHeight);
     const uncoveredStart = Math.max(tileStart, coveredUntil);
     if (tileEnd > uncoveredStart) {
-      const image = tile === firstTile ? firstImage : await loadImage(tile.dataUrl);
-      const sourceY = Math.round(((uncoveredStart - tileStart) / tile.captureHeight) * image.naturalHeight);
-      const sourceHeight = Math.max(1, Math.round(((tileEnd - uncoveredStart) / tile.captureHeight) * image.naturalHeight));
+      const sourceY = Math.round(((uncoveredStart - tileStart) / tile.captureHeight) * tile.bitmap.height);
+      const sourceHeight = Math.max(1, Math.round(((tileEnd - uncoveredStart) / tile.captureHeight) * tile.bitmap.height));
       const destinationY = Math.round(uncoveredStart * previewScale);
       const destinationHeight = Math.max(1, Math.round((tileEnd - uncoveredStart) * previewScale));
-      context.drawImage(image, 0, sourceY, image.naturalWidth, sourceHeight, 0, destinationY, previewWidth, destinationHeight);
+      context.drawImage(tile.bitmap, 0, sourceY, tile.bitmap.width, sourceHeight, 0, destinationY, previewWidth, destinationHeight);
     }
     coveredUntil = Math.max(coveredUntil, tileEnd);
   }
-  const capturedBytes = job.tiles.reduce((sum, tile) => sum + Math.round(tile.dataUrl.length * 0.75), 0);
+  const capturedBytes = job.tiles.reduce((sum, tile) => sum + tile.bytes, 0);
   return {
     id: job.init.id,
     url: job.init.url,
@@ -119,26 +146,17 @@ async function summarizeJob(jobId: string): Promise<CaptureJobSummary> {
   };
 }
 
-function loadImage(dataUrl: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("A captured viewport could not be decoded."));
-    image.src = dataUrl;
-  });
-}
-
-function cropImage(image: HTMLImageElement, sourceTopRatio: number, sourceHeightRatio: number): string {
-  const sourceY = Math.max(0, Math.round(image.naturalHeight * sourceTopRatio));
-  const sourceHeight = Math.max(1, Math.min(image.naturalHeight - sourceY, Math.round(image.naturalHeight * sourceHeightRatio)));
+function cropImage(bitmap: ImageBitmap, sourceTopRatio: number, sourceHeightRatio: number): string {
+  const sourceY = Math.max(0, Math.round(bitmap.height * sourceTopRatio));
+  const sourceHeight = Math.max(1, Math.min(bitmap.height - sourceY, Math.round(bitmap.height * sourceHeightRatio)));
   const canvas = document.createElement("canvas");
-  canvas.width = image.naturalWidth;
+  canvas.width = bitmap.width;
   canvas.height = sourceHeight;
   const context = canvas.getContext("2d", { alpha: false });
   if (!context) throw new Error("PurePane could not create an image canvas.");
   context.fillStyle = "#ffffff";
   context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(image, 0, sourceY, image.naturalWidth, sourceHeight, 0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, sourceY, bitmap.width, sourceHeight, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL("image/png");
 }
 
@@ -224,14 +242,13 @@ async function renderPdf(jobId: string, settings: OutputSettings): Promise<Outpu
     const tileEnd = Math.min(contentHeight, tileStart + tile.viewportHeight);
     const uncoveredStart = Math.max(tileStart, coveredUntil);
     if (tileEnd <= uncoveredStart) continue;
-    const image = await loadImage(tile.dataUrl);
 
     for (const range of layout.ranges) {
       const intersection = intersectRange(uncoveredStart, tileEnd, range.startCssY, range.endCssY);
       if (!intersection) continue;
       const cropTopRatio = (intersection.start - tileStart) / tile.captureHeight;
       const cropHeightRatio = (intersection.end - intersection.start) / tile.captureHeight;
-      const cropped = cropImage(image, cropTopRatio, cropHeightRatio);
+      const cropped = cropImage(tile.bitmap, cropTopRatio, cropHeightRatio);
       const y = range.contentTopPt + (intersection.start - range.startCssY) * layout.scale;
       const height = (intersection.end - intersection.start) * layout.scale;
       document.setPage(range.pageNumber);
@@ -329,12 +346,11 @@ async function renderPngChunk(
     const uncoveredStart = Math.max(tileStart, coveredUntil);
     const intersection = intersectRange(uncoveredStart, tileEnd, chunkContentStart, chunkContentEnd);
     if (intersection) {
-      const image = await loadImage(tile.dataUrl);
-      const sourceY = Math.round(((intersection.start - tileStart) / tile.captureHeight) * image.naturalHeight);
-      const sourceHeight = Math.max(1, Math.round(((intersection.end - intersection.start) / tile.captureHeight) * image.naturalHeight));
+      const sourceY = Math.round(((intersection.start - tileStart) / tile.captureHeight) * tile.bitmap.height);
+      const sourceHeight = Math.max(1, Math.round(((intersection.end - intersection.start) / tile.captureHeight) * tile.bitmap.height));
       const destinationY = Math.round(headerHeight + intersection.start * pixelRatio - chunkStart);
       const destinationHeight = Math.max(1, Math.round((intersection.end - intersection.start) * pixelRatio));
-      context.drawImage(image, 0, sourceY, image.naturalWidth, sourceHeight, 0, destinationY, width, destinationHeight);
+      context.drawImage(tile.bitmap, 0, sourceY, tile.bitmap.width, sourceHeight, 0, destinationY, width, destinationHeight);
     }
     coveredUntil = Math.max(coveredUntil, tileEnd);
   }
@@ -401,9 +417,9 @@ async function renderPng(jobId: string, settings: OutputSettings): Promise<Outpu
   const job = requireJob(jobId);
   if (!job.complete || !job.tiles.length) throw new Error("This capture is not ready yet.");
   await Promise.all([document.fonts.load("600 12px Geist Mono"), document.fonts.load("500 11px Geist Mono")]);
-  const firstImage = await loadImage(job.tiles[0]!.dataUrl);
-  const pixelRatio = firstImage.naturalWidth / job.init.viewportWidth;
-  const width = firstImage.naturalWidth;
+  const firstBitmap = job.tiles[0]!.bitmap;
+  const pixelRatio = firstBitmap.width / job.init.viewportWidth;
+  const width = firstBitmap.width;
   if (width > MAX_CANVAS_DIMENSION) throw new Error("This viewport is wider than Chromium can encode as PNG.");
   const headerCssHeight = hasMetadata(settings) ? (settings.showUrl && settings.showTimestamp ? 76 : 54) : 0;
   const headerHeight = Math.round(headerCssHeight * pixelRatio);
@@ -440,10 +456,8 @@ async function renderPng(jobId: string, settings: OutputSettings): Promise<Outpu
   return { blobUrl, filename, kind, bytes: blob.size, fileCount: encodedChunks.length };
 }
 
-const OUTPUT_MESSAGES = new Set(["JOB_INIT", "JOB_TILE", "JOB_COMPLETE", "GET_JOB", "RENDER_PDF", "RENDER_PNG", "JOB_RELEASE"]);
-
 chrome.runtime.onMessage.addListener((request: RuntimeRequest, _sender, sendResponse: (response: MessageResponse<CaptureJobSummary | OutputReady>) => void) => {
-  if (!OUTPUT_MESSAGES.has(request.type)) return false;
+  if (!isRendererMessage(request.type)) return false;
 
   const handle = async (): Promise<MessageResponse<CaptureJobSummary | OutputReady>> => {
     try {
@@ -452,7 +466,7 @@ chrome.runtime.onMessage.addListener((request: RuntimeRequest, _sender, sendResp
           initializeJob(request.job);
           return { ok: true };
         case "JOB_TILE":
-          addTile(request.tile);
+          await addTile(request.tile);
           return { ok: true };
         case "JOB_COMPLETE":
           completeJob(request.jobId, request.documentHeight, request.hints);

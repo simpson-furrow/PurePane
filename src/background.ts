@@ -1,7 +1,8 @@
 import { clearSiteRules, loadSettings, saveSiteRules } from "./shared/settings";
 import { localIsoTimestamp } from "./shared/time";
 import { CaptureFailure, captureIssue, isKnownProtectedUrl, issueFromError } from "./shared/capture-errors";
-import { captureProgress, nextScrollTarget, SCROLL_TOLERANCE_PX, scrollAdvanced } from "./shared/scroll";
+import { captureProgress, nextScrollTarget, SCROLL_TOLERANCE_PX, scrollAdvanced, viewportChanged } from "./shared/scroll";
+import { isRendererMessage } from "./shared/messages";
 import type {
   CaptureStatus,
   CaptureJobInit,
@@ -31,7 +32,6 @@ interface PendingSelector {
 const MAX_TILES = 300;
 const MAX_CAPTURE_MS = 5 * 60 * 1000;
 const CAPTURE_INTERVAL_MS = 550;
-const RENDERER_MESSAGES = new Set(["JOB_INIT", "JOB_TILE", "JOB_COMPLETE", "GET_JOB", "RENDER_PDF", "RENDER_PNG", "JOB_RELEASE"]);
 
 let activeCapture: ActiveCapture | null = null;
 let pendingSelector: PendingSelector | null = null;
@@ -287,13 +287,7 @@ async function executeCapture(tab: chrome.tabs.Tab, settings: CaptureSettings, e
         if (elapsed < CAPTURE_INTERVAL_MS) await wait(CAPTURE_INTERVAL_MS - elapsed);
         await assertTabStillActive(job.tabId, job.windowId);
         const scrolled = await sendToContent<PageMetrics>(job.tabId, { type: "SCROLL_TO", y: targetY });
-        if (
-          scrolled.viewportWidth !== metrics.viewportWidth
-          || scrolled.viewportHeight !== metrics.viewportHeight
-          || scrolled.scrollViewportHeight !== metrics.scrollViewportHeight
-        ) {
-          throw new CaptureFailure("VIEWPORT_CHANGED");
-        }
+        if (viewportChanged(metrics, scrolled)) throw new CaptureFailure("VIEWPORT_CHANGED");
 
         finalDocumentHeight = Math.max(finalDocumentHeight, scrolled.documentHeight);
         if (lastCapturedY !== null && !scrollAdvanced(lastCapturedY, scrolled.scrollY)) {
@@ -331,13 +325,7 @@ async function executeCapture(tab: chrome.tabs.Tab, settings: CaptureSettings, e
         if (scrolled.atBottom) {
           await wait(280);
           const confirmed = await sendToContent<PageMetrics>(job.tabId, { type: "GET_PAGE_METRICS" });
-          if (
-            confirmed.viewportWidth !== metrics.viewportWidth
-            || confirmed.viewportHeight !== metrics.viewportHeight
-            || confirmed.scrollViewportHeight !== metrics.scrollViewportHeight
-          ) {
-            throw new CaptureFailure("VIEWPORT_CHANGED");
-          }
+          if (viewportChanged(metrics, confirmed)) throw new CaptureFailure("VIEWPORT_CHANGED");
           finalDocumentHeight = Math.max(finalDocumentHeight, confirmed.documentHeight, coveredUntil);
           const heightStable = Math.abs(confirmed.documentHeight - scrolled.documentHeight) <= SCROLL_TOLERANCE_PX;
           if (confirmed.atBottom && heightStable) break;
@@ -417,8 +405,10 @@ async function captureAgain(jobId: string): Promise<void> {
   const tab = await chrome.tabs.get(summary.sourceTabId);
   await chrome.tabs.update(summary.sourceTabId, { active: true });
   const settings = await loadSettings();
-  await releaseWhenSafe(jobId);
+  // Release only after the new capture is underway so a failed relaunch keeps
+  // the existing result downloadable.
   await launchCapture(tab, settings.defaults);
+  await releaseWhenSafe(jobId);
 }
 
 async function startDownload(jobId: string, output: OutputReady): Promise<number> {
@@ -433,7 +423,7 @@ async function startDownload(jobId: string, output: OutputReady): Promise<number
 }
 
 chrome.runtime.onMessage.addListener((request: RuntimeRequest, sender, sendResponse: (response: MessageResponse<unknown>) => void) => {
-  if (RENDERER_MESSAGES.has(request.type)) return false;
+  if (isRendererMessage(request.type)) return false;
 
   const handle = async (): Promise<MessageResponse<unknown>> => {
     try {

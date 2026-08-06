@@ -17,3 +17,10 @@ export function nextScrollTarget(metrics: PageMetrics): number {
 export function captureProgress(startY: number, coveredUntil: number, documentHeight: number): number {
   return Math.min(99, Math.max(0, Math.round(((coveredUntil - startY) / Math.max(1, documentHeight - startY)) * 100)));
 }
+
+export function viewportChanged(baseline: PageMetrics, current: PageMetrics): boolean {
+  return current.viewportWidth !== baseline.viewportWidth
+    || current.viewportHeight !== baseline.viewportHeight
+    || current.scrollViewportHeight !== baseline.scrollViewportHeight
+    || current.devicePixelRatio !== baseline.devicePixelRatio;
+}
