@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { atReachableBottom, captureProgress, nextScrollTarget, scrollAdvanced } from "../src/shared/scroll";
+import { atReachableBottom, captureProgress, nextScrollTarget, scrollAdvanced, viewportChanged } from "../src/shared/scroll";
 import type { PageMetrics } from "../src/shared/types";
 
 function metrics(overrides: Partial<PageMetrics> = {}): PageMetrics {
@@ -42,5 +42,22 @@ describe("scroll capture helpers", () => {
     expect(captureProgress(0, 2_400, 4_000)).toBe(60);
     expect(captureProgress(0, 2_400, 4_800)).toBe(50);
     expect(captureProgress(0, 4_800, 4_800)).toBe(99);
+  });
+});
+
+describe("viewportChanged", () => {
+  it("accepts metrics whose viewport and pixel density are unchanged", () => {
+    expect(viewportChanged(metrics(), metrics({ scrollY: 2_400, documentHeight: 5_000, atBottom: true }))).toBe(false);
+  });
+
+  it("rejects a resized viewport in any dimension", () => {
+    expect(viewportChanged(metrics(), metrics({ viewportWidth: 1_180 }))).toBe(true);
+    expect(viewportChanged(metrics(), metrics({ viewportHeight: 780 }))).toBe(true);
+    expect(viewportChanged(metrics(), metrics({ scrollViewportHeight: 785 }))).toBe(true);
+  });
+
+  it("rejects a pixel density change from zoom or moving to another display", () => {
+    expect(viewportChanged(metrics({ devicePixelRatio: 2 }), metrics({ devicePixelRatio: 1 }))).toBe(true);
+    expect(viewportChanged(metrics({ devicePixelRatio: 1 }), metrics({ devicePixelRatio: 1.25 }))).toBe(true);
   });
 });
